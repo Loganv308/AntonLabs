@@ -1,0 +1,34 @@
+- hosts: all
+  become: true
+  tasks:
+    - name: Create nessus user
+      ansible.builtin.user:
+        name: nessus
+        shell: /bin/bash
+        create_home: true
+
+    - name: Ensure sudo is installed
+      ansible.builtin.package:
+        name: sudo
+        state: present
+
+    - name: Create nessus user
+      ansible.builtin.user:
+        name: nessus
+        shell: /bin/sh
+        password: '*'
+        create_home: true
+
+
+    - name: Authorize scanner key
+      ansible.posix.authorized_key:
+        user: nessus
+        key: "{{ lookup('file', 'nessus_scan.pub') }}"
+        exclusive: true
+
+    - name: Sudo rights for scanning
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/nessus
+        content: "nessus ALL=(ALL) NOPASSWD: ALL\n"
+        mode: "0440"
+        validate: "visudo -cf %s"

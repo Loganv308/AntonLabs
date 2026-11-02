@@ -5,27 +5,61 @@
   serial: 1
 
   vars_files:
-  - ../../group_vars/all/vault.yml
+    - ../../group_vars/all/vault.yml
 
   tasks:
+    # ---------- Debian / Ubuntu ----------
     - name: Update apt cache
       ansible.builtin.apt:
         update_cache: yes
         cache_valid_time: 3600
+      when: ansible_os_family == "Debian"
 
-    - name: Perform full-upgrade
+    - name: Perform full-upgrade (apt)
       ansible.builtin.apt:
         upgrade: full
-      register: upgrade_result
+      register: apt_upgrade
       failed_when: false
+      when: ansible_os_family == "Debian"
 
     - name: Remove unused packages
       ansible.builtin.apt:
         autoremove: yes
+      when: ansible_os_family == "Debian"
 
     - name: Clean apt cache
       ansible.builtin.apt:
         autoclean: yes
+      when: ansible_os_family == "Debian"
+
+    # ---------- Alpine ----------
+    - name: Update index and upgrade packages (apk)
+      community.general.apk:
+        update_cache: yes
+        upgrade: yes
+      register: apk_upgrade
+      failed_when: false
+      when: ansible_os_family == "Alpine"
+
+    - name: Validate nginx config after upgrade
+      ansible.builtin.command: nginx -t
+      changed_when: false
+      when:
+        - ansible_os_family == "Alpine"
+        - apk_upgrade is changed
+
+    - name: Restart nginx if packages changed
+      ansible.builtin.service:
+        name: nginx
+        state: restarted
+      when:
+        - ansible_os_family == "Alpine"
+        - apk_upgrade is changed
+
+    # ---------- Reporting ----------
+    - name: Set combined upgrade result
+      ansible.builtin.set_fact:
+        upgrade_changed: "{{ (apt_upgrade is changed) or (apk_upgrade is changed) }}"
 
     - name: Send upgrade event to Graylog via GELF
       ansible.builtin.uri:
@@ -36,8 +70,9 @@
           version: "1.1"
           host: "{{ inventory_hostname }}"
           short_message: "Node upgrade completed"
-          event_type: "node_upgrade"
-          changed: "{{ upgrade_result.changed | default(false) | lower }}"
-          timestamp: "{{ ansible_date_time.iso8601 }}"
+          timestamp: "{{ ansible_date_time.epoch | int }}"
+          _event_type: "node_upgrade"
+          _changed: "{{ upgrade_changed | string | lower }}"
+          _os_family: "{{ ansible_os_family }}"
         status_code: [200, 202]
       failed_when: false

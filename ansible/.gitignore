@@ -1,0 +1,3 @@
+Playbooks/security/files/nessus_scan*
+inventory.ini
+nessus_known_hosts
