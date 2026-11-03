@@ -1,0 +1,85 @@
+---
+- name: Update Docker Compose stacks with Graylog integration
+  hosts: all
+  become: true
+  serial: 1
+
+  vars_files:
+    - ../../group_vars/all/vault.yml
+
+  vars:
+    # Compose project names to never auto-update (e.g. stacks with breaking releases)
+    docker_update_exclude: []
+    docker_prune_images: true
+
+  tasks:
+    - name: Check for Docker Compose
+      ansible.builtin.command: docker compose version
+      register: docker_check
+      changed_when: false
+      failed_when: false
+
+    - name: Skip hosts without Docker Compose
+      ansible.builtin.meta: end_host
+      when: docker_check.rc != 0
+
+    - name: Discover running Compose projects
+      ansible.builtin.command: docker compose ls --format json
+      register: compose_ls
+      changed_when: false
+
+    - name: Build project list
+      ansible.builtin.set_fact:
+        compose_projects: >-
+          {{ compose_ls.stdout | from_json
+             | rejectattr('Name', 'in', docker_update_exclude) | list }}
+
+    - name: Pull latest images
+      ansible.builtin.command: >-
+        docker compose -p {{ item.Name | quote }}
+        {% for f in item.ConfigFiles.split(',') %}-f {{ f | quote }} {% endfor %}
+        pull --quiet
+      loop: "{{ compose_projects }}"
+      loop_control:
+        label: "{{ item.Name }}"
+      changed_when: false
+
+    - name: Recreate containers with new images
+      ansible.builtin.command: >-
+        docker compose -p {{ item.Name | quote }}
+        {% for f in item.ConfigFiles.split(',') %}-f {{ f | quote }} {% endfor %}
+        up -d
+      loop: "{{ compose_projects }}"
+      loop_control:
+        label: "{{ item.Name }}"
+      register: up_results
+      changed_when: "'Recreate' in (up_results.stderr ~ up_results.stdout)"
+
+    - name: Prune dangling images
+      ansible.builtin.command: docker image prune -f
+      register: prune_result
+      changed_when: "'Total reclaimed space: 0B' not in prune_result.stdout"
+      when: docker_prune_images
+
+    - name: Collect updated projects
+      ansible.builtin.set_fact:
+        updated_projects: >-
+          {{ up_results.results | default([]) | selectattr('changed')
+             | map(attribute='item.Name') | list }}
+
+    - name: Send update event to Graylog via GELF
+      ansible.builtin.uri:
+        url: "http://{{ graylog_server }}:12201/gelf"
+        method: POST
+        body_format: json
+        body:
+          version: "1.1"
+          host: "{{ inventory_hostname }}"
+          short_message: "Docker container update completed"
+          timestamp: "{{ ansible_date_time.epoch | int }}"
+          _event_type: "docker_update"
+          _changed: "{{ (updated_projects | length > 0) | string | lower }}"
+          _updated_projects: "{{ updated_projects | join(',') }}"
+          _project_count: "{{ compose_projects | length }}"
+        status_code: [200, 202]
+      failed_when: false

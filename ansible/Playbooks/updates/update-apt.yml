@@ -41,21 +41,6 @@
       failed_when: false
       when: ansible_os_family == "Alpine"
 
-    - name: Validate nginx config after upgrade
-      ansible.builtin.command: nginx -t
-      changed_when: false
-      when:
-        - ansible_os_family == "Alpine"
-        - apk_upgrade is changed
-
-    - name: Restart nginx if packages changed
-      ansible.builtin.service:
-        name: nginx
-        state: restarted
-      when:
-        - ansible_os_family == "Alpine"
-        - apk_upgrade is changed
-
     # ---------- Reporting ----------
     - name: Set combined upgrade result
       ansible.builtin.set_fact:
