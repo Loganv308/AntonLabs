@@ -26,3 +26,12 @@ vault-password.txt
 *.retry
 __pycache__/
 .vault_pass
+
+# Private keys and secrets
+ansible/Playbooks/security/files/gvm_scan
+ansible/Playbooks/security/files/nessus_scan
+*.pem
+*.key
+*vault_pass*
+.env*
+*.retry
