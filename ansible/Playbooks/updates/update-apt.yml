@@ -2,7 +2,8 @@
 - name: Update and upgrade nodes with Graylog integration
   hosts: all
   become: true
-  serial: 1
+  strategy: free
+  throttle: 1
 
   vars_files:
     - ../../group_vars/all/vault.yml
@@ -19,7 +20,7 @@
       ansible.builtin.apt:
         upgrade: full
       register: apt_upgrade
-      failed_when: false
+      ignore_errors: true
       when: ansible_os_family == "Debian"
 
     - name: Remove unused packages
@@ -38,7 +39,7 @@
         update_cache: yes
         upgrade: yes
       register: apk_upgrade
-      failed_when: false
+      ignore_errors: true
       when: ansible_os_family == "Alpine"
 
     # ---------- Reporting ----------
@@ -54,7 +55,7 @@
         body:
           version: "1.1"
           host: "{{ inventory_hostname }}"
-          short_message: "Node upgrade completed"
+          short_message: "Node upgrade {{ 'FAILED' if apt_upgrade is failed or apk_upgrade is failed else 'completed' }}"
           timestamp: "{{ ansible_date_time.epoch | int }}"
           _event_type: "node_upgrade"
           _changed: "{{ upgrade_changed | string | lower }}"

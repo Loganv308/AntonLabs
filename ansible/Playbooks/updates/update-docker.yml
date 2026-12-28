@@ -2,7 +2,8 @@
 - name: Update Docker Compose stacks with Graylog integration
   hosts: all
   become: true
-  serial: 1
+  strategy: free
+  throttle: 1
 
   vars_files:
     - ../../group_vars/all/vault.yml
